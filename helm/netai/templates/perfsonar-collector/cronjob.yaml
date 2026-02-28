@@ -1,0 +1,45 @@
+{{- if and .Values.perfsonarCollector.enabled .Values.perfsonarCollector.cronjob.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "netai.fullname" . }}-perfsonar-collect
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: perfsonar-collector
+spec:
+  schedule: {{ .Values.perfsonarCollector.cronjob.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            {{- include "netai.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: perfsonar-collector-job
+        spec:
+          serviceAccountName: {{ include "netai.serviceAccountName" . }}
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: collector
+              image: {{ include "netai.image" (dict "global" .Values.global "component" .Values.perfsonarCollector) }}
+              command: ["python", "-c"]
+              args:
+                - |
+                  import httpx
+                  resp = httpx.post('http://{{ include "netai.fullname" . }}-perfsonar-collector:{{ .Values.perfsonarCollector.service.port }}/api/v1/collect')
+                  print(f'Collection triggered: {resp.status_code}')
+                  print(resp.json())
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+{{- end }}

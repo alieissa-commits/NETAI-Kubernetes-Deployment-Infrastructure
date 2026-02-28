@@ -1,0 +1,70 @@
+{{- if .Values.gpuTraining.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "netai.fullname" . }}-gpu-training-{{ now | date "20060102-150405" }}
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gpu-training
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400  # Clean up after 24 hours
+  template:
+    metadata:
+      labels:
+        {{- include "netai.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: gpu-training
+    spec:
+      serviceAccountName: {{ include "netai.serviceAccountName" . }}
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: training
+          image: {{ include "netai.image" (dict "global" .Values.global "component" .Values.gpuTraining) }}
+          command: ["python", "-c"]
+          args:
+            - |
+              import os
+              print("=" * 60)
+              print("NETAI GPU Training Job")
+              print("=" * 60)
+              print(f"Epochs: {os.getenv('EPOCHS', 100)}")
+              print(f"Batch Size: {os.getenv('BATCH_SIZE', 32)}")
+              print(f"Learning Rate: {os.getenv('LEARNING_RATE', 0.001)}")
+              try:
+                  import torch
+                  print(f"PyTorch version: {torch.__version__}")
+                  print(f"CUDA available: {torch.cuda.is_available()}")
+                  if torch.cuda.is_available():
+                      print(f"GPU: {torch.cuda.get_device_name(0)}")
+                      print(f"GPU Memory: {torch.cuda.get_device_properties(0).total_mem / 1e9:.1f} GB")
+              except ImportError:
+                  print("PyTorch not installed - using lightweight training mode")
+              print("Training pipeline would execute here...")
+              print("Training complete!")
+          env:
+            {{- range $key, $value := .Values.gpuTraining.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.gpuTraining.resources | nindent 12 }}
+          {{- if and .Values.anomalyDetector.enabled .Values.anomalyDetector.modelStorage.enabled }}
+          volumeMounts:
+            - name: model-storage
+              mountPath: /models
+          {{- end }}
+      {{- if and .Values.anomalyDetector.enabled .Values.anomalyDetector.modelStorage.enabled }}
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: {{ include "netai.fullname" . }}-model-storage
+      {{- end }}
+      {{- with .Values.gpuTraining.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

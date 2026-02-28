@@ -1,0 +1,70 @@
+# ─────────────────────────────────────────────────────────────────
+# NETAI Platform - Production Values Override
+# ─────────────────────────────────────────────────────────────────
+
+global:
+  image:
+    pullPolicy: Always
+
+llmService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 60
+
+anomalyDetector:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "4"
+      memory: 4Gi
+  gpu:
+    enabled: true
+    count: 1
+
+diagnosticsDashboard:
+  replicaCount: 2
+  ingress:
+    enabled: true
+    className: "nginx"
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/rate-limit: "100"
+    hosts:
+      - host: netai.nrp.ai
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: netai-tls
+        hosts:
+          - netai.nrp.ai
+
+perfsonarCollector:
+  replicaCount: 1
+  dataStorage:
+    size: 100Gi
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+  prometheusRules:
+    enabled: true
+
+networkPolicy:
+  enabled: true
+
+gpuTraining:
+  enabled: false  # Enable on-demand for training jobs

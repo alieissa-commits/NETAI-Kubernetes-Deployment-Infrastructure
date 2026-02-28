@@ -1,0 +1,95 @@
+{{- if .Values.anomalyDetector.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "netai.fullname" . }}-anomaly-detector
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: anomaly-detector
+spec:
+  replicas: {{ .Values.anomalyDetector.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "netai.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: anomaly-detector
+  template:
+    metadata:
+      annotations:
+        {{- toYaml .Values.anomalyDetector.podAnnotations | nindent 8 }}
+      labels:
+        {{- include "netai.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: anomaly-detector
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "netai.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: anomaly-detector
+          image: {{ include "netai.image" (dict "global" .Values.global "component" .Values.anomalyDetector) }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8001
+              protocol: TCP
+          env:
+            {{- range $key, $value := .Values.anomalyDetector.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- if .Values.anomalyDetector.gpu.enabled }}
+            requests:
+              {{- toYaml .Values.anomalyDetector.resources.requests | nindent 14 }}
+              {{ .Values.anomalyDetector.gpu.type }}: {{ .Values.anomalyDetector.gpu.count | quote }}
+            limits:
+              {{- toYaml .Values.anomalyDetector.resources.limits | nindent 14 }}
+              {{ .Values.anomalyDetector.gpu.type }}: {{ .Values.anomalyDetector.gpu.count | quote }}
+            {{- else }}
+            {{- toYaml .Values.anomalyDetector.resources | nindent 12 }}
+            {{- end }}
+          {{- if .Values.anomalyDetector.modelStorage.enabled }}
+          volumeMounts:
+            - name: model-storage
+              mountPath: {{ .Values.anomalyDetector.modelStorage.mountPath }}
+          {{- end }}
+      {{- if .Values.anomalyDetector.modelStorage.enabled }}
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: {{ include "netai.fullname" . }}-model-storage
+      {{- end }}
+      {{- with .Values.anomalyDetector.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.anomalyDetector.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.anomalyDetector.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

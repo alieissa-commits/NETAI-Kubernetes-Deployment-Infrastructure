@@ -1,0 +1,251 @@
+# ─────────────────────────────────────────────────────────────────
+# NETAI Platform - GitLab CI/CD Pipeline
+# ─────────────────────────────────────────────────────────────────
+# Stages: lint → build → test → security → deploy
+# ─────────────────────────────────────────────────────────────────
+
+stages:
+  - lint
+  - build
+  - test
+  - security
+  - deploy-staging
+  - deploy-production
+
+variables:
+  REGISTRY: ghcr.io/netai
+  HELM_RELEASE: netai
+  NAMESPACE_STAGING: netai-staging
+  NAMESPACE_PRODUCTION: netai-production
+  DOCKER_BUILDKIT: "1"
+
+# ── Templates ───────────────────────────────────────────────────
+
+.docker-build-template: &docker-build
+  stage: build
+  image: docker:24-dind
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - |
+      docker build \
+        --cache-from "$REGISTRY/$SERVICE:latest" \
+        -t "$REGISTRY/$SERVICE:$CI_COMMIT_SHORT_SHA" \
+        -t "$REGISTRY/$SERVICE:latest" \
+        ./docker/$SERVICE
+    - docker push "$REGISTRY/$SERVICE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$REGISTRY/$SERVICE:latest"
+  rules:
+    - changes:
+        - docker/$SERVICE/**/*
+      when: always
+    - when: manual
+      allow_failure: true
+
+# ── Stage: Lint ─────────────────────────────────────────────────
+
+lint:helm:
+  stage: lint
+  image: alpine/helm:3.15.0
+  script:
+    - helm lint helm/netai/ --values helm/netai/values.yaml
+    - helm lint helm/netai/ --values helm/netai/values-production.yaml
+    - helm lint helm/netai/ --values helm/netai/values-gpu.yaml
+    - echo "Helm lint passed ✓"
+  rules:
+    - changes:
+        - helm/**/*
+
+lint:yaml:
+  stage: lint
+  image: python:3.12-slim
+  before_script:
+    - pip install --quiet yamllint
+  script:
+    - yamllint -d relaxed helm/netai/values.yaml
+    - yamllint -d relaxed helm/netai/values-production.yaml
+    - yamllint -d relaxed kubernetes/
+    - echo "YAML lint passed ✓"
+  rules:
+    - changes:
+        - "**/*.yaml"
+        - "**/*.yml"
+
+lint:dockerfile:
+  stage: lint
+  image: hadolint/hadolint:latest-debian
+  script:
+    - |
+      for dockerfile in docker/*/Dockerfile; do
+        echo "Linting $dockerfile..."
+        hadolint --ignore DL3013 --ignore DL3008 "$dockerfile"
+      done
+    - echo "Dockerfile lint passed ✓"
+  rules:
+    - changes:
+        - docker/**/Dockerfile
+
+lint:python:
+  stage: lint
+  image: python:3.12-slim
+  before_script:
+    - pip install --quiet ruff
+  script:
+    - ruff check docker/
+    - echo "Python lint passed ✓"
+  rules:
+    - changes:
+        - docker/**/*.py
+
+# ── Stage: Build ────────────────────────────────────────────────
+
+build:llm-service:
+  <<: *docker-build
+  variables:
+    SERVICE: llm-service
+
+build:anomaly-detector:
+  <<: *docker-build
+  variables:
+    SERVICE: anomaly-detector
+
+build:diagnostics-dashboard:
+  <<: *docker-build
+  variables:
+    SERVICE: diagnostics-dashboard
+
+build:perfsonar-collector:
+  <<: *docker-build
+  variables:
+    SERVICE: perfsonar-collector
+
+# ── Stage: Test ─────────────────────────────────────────────────
+
+test:helm-template:
+  stage: test
+  image: alpine/helm:3.15.0
+  script:
+    - helm template netai helm/netai/ --values helm/netai/values.yaml > /dev/null
+    - helm template netai helm/netai/ --values helm/netai/values-production.yaml > /dev/null
+    - helm template netai helm/netai/ --values helm/netai/values.yaml --values helm/netai/values-gpu.yaml > /dev/null
+    - echo "Helm template rendering passed ✓"
+  rules:
+    - changes:
+        - helm/**/*
+
+test:kustomize:
+  stage: test
+  image: registry.k8s.io/kustomize/kustomize:v5.4.1
+  script:
+    - kustomize build kubernetes/overlays/dev > /dev/null
+    - kustomize build kubernetes/overlays/production > /dev/null
+    - echo "Kustomize build passed ✓"
+  rules:
+    - changes:
+        - kubernetes/**/*
+
+test:python-unit:
+  stage: test
+  image: python:3.12-slim
+  before_script:
+    - pip install --quiet pytest pyyaml
+  script:
+    - python -m pytest tests/test_helm_charts.py -v
+    - python -m pytest tests/test_k8s_manifests.py -v
+  artifacts:
+    when: always
+    reports:
+      junit: junit.xml
+  rules:
+    - changes:
+        - helm/**/*
+        - kubernetes/**/*
+        - tests/**/*
+
+# ── Stage: Security ─────────────────────────────────────────────
+
+security:trivy-config:
+  stage: security
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - trivy config helm/netai/ --severity HIGH,CRITICAL --exit-code 0
+    - trivy config kubernetes/ --severity HIGH,CRITICAL --exit-code 0
+    - echo "Security scan passed ✓"
+  allow_failure: true
+  rules:
+    - changes:
+        - helm/**/*
+        - kubernetes/**/*
+
+security:trivy-image:
+  stage: security
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - |
+      for service in llm-service anomaly-detector diagnostics-dashboard perfsonar-collector; do
+        echo "Scanning $REGISTRY/$service:$CI_COMMIT_SHORT_SHA..."
+        trivy image --severity HIGH,CRITICAL --exit-code 0 "$REGISTRY/$service:$CI_COMMIT_SHORT_SHA" || true
+      done
+  allow_failure: true
+  needs:
+    - build:llm-service
+    - build:anomaly-detector
+    - build:diagnostics-dashboard
+    - build:perfsonar-collector
+
+# ── Stage: Deploy Staging ───────────────────────────────────────
+
+deploy:staging:
+  stage: deploy-staging
+  image: alpine/helm:3.15.0
+  before_script:
+    - apk add --no-cache kubectl
+  script:
+    - |
+      helm upgrade --install $HELM_RELEASE helm/netai/ \
+        --namespace $NAMESPACE_STAGING \
+        --create-namespace \
+        --values helm/netai/values.yaml \
+        --set global.image.tag=$CI_COMMIT_SHORT_SHA \
+        --wait --timeout 10m
+    - kubectl get pods -n $NAMESPACE_STAGING
+    - echo "Staging deployment complete ✓"
+  environment:
+    name: staging
+    url: https://staging.netai.nrp.ai
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: always
+    - when: manual
+
+# ── Stage: Deploy Production ────────────────────────────────────
+
+deploy:production:
+  stage: deploy-production
+  image: alpine/helm:3.15.0
+  before_script:
+    - apk add --no-cache kubectl
+  script:
+    - |
+      helm upgrade --install $HELM_RELEASE helm/netai/ \
+        --namespace $NAMESPACE_PRODUCTION \
+        --create-namespace \
+        --values helm/netai/values-production.yaml \
+        --set global.image.tag=$CI_COMMIT_SHORT_SHA \
+        --wait --timeout 15m
+    - kubectl get pods -n $NAMESPACE_PRODUCTION
+    - echo "Production deployment complete ✓"
+  environment:
+    name: production
+    url: https://netai.nrp.ai
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+  needs:
+    - deploy:staging

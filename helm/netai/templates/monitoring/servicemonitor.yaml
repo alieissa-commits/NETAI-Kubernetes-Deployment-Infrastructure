@@ -1,0 +1,43 @@
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "netai.fullname" . }}
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: netai
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    {{- if .Values.llmService.enabled }}
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+      targetPort: 8000
+    {{- end }}
+    {{- if .Values.anomalyDetector.enabled }}
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+      targetPort: 8001
+    {{- end }}
+    {{- if .Values.diagnosticsDashboard.enabled }}
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+      targetPort: 8080
+    {{- end }}
+    {{- if .Values.perfsonarCollector.enabled }}
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+      targetPort: 8002
+    {{- end }}
+{{- end }}

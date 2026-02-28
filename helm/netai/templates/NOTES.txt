@@ -1,0 +1,46 @@
+
+╔══════════════════════════════════════════════════════════════════╗
+║                    NETAI Platform Deployed!                      ║
+╚══════════════════════════════════════════════════════════════════╝
+
+Thank you for installing {{ .Chart.Name }} (v{{ .Chart.Version }}).
+
+📦 Release: {{ .Release.Name }}
+📍 Namespace: {{ .Release.Namespace }}
+
+── Deployed Components ──────────────────────────────────────────
+
+{{- if .Values.llmService.enabled }}
+  ✅ LLM Service ........... port {{ .Values.llmService.service.port }}
+{{- end }}
+{{- if .Values.anomalyDetector.enabled }}
+  ✅ Anomaly Detector ...... port {{ .Values.anomalyDetector.service.port }}
+{{- end }}
+{{- if .Values.diagnosticsDashboard.enabled }}
+  ✅ Diagnostics Dashboard . port {{ .Values.diagnosticsDashboard.service.port }}
+{{- end }}
+{{- if .Values.perfsonarCollector.enabled }}
+  ✅ perfSONAR Collector ... port {{ .Values.perfsonarCollector.service.port }}
+{{- end }}
+
+── Quick Access ─────────────────────────────────────────────────
+
+Dashboard:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "netai.fullname" . }}-diagnostics-dashboard 8080:{{ .Values.diagnosticsDashboard.service.port }}
+  Then open: http://localhost:8080
+
+{{- if .Values.diagnosticsDashboard.ingress.enabled }}
+{{- range .Values.diagnosticsDashboard.ingress.hosts }}
+  Or visit: https://{{ .host }}
+{{- end }}
+{{- end }}
+
+Status:
+  kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/part-of=netai
+
+Logs:
+  kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/component=llm-service --tail=50
+
+── Documentation ────────────────────────────────────────────────
+
+  📖 https://github.com/netai/kubernetes-deployment

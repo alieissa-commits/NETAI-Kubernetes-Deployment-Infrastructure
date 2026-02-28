@@ -1,0 +1,62 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.tar
+
+# Helm
+helm/netai/charts/
+*.tgz
+
+# Secrets (never commit)
+*.key
+*.pem
+*.crt
+secrets/
+.env
+.env.*
+!.env.example
+
+# Test artifacts
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+junit.xml
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Temporary files
+tmp/
+temp/
+
+# LaTeX build artifacts
+proposal/*.aux
+proposal/*.log
+proposal/*.out
+proposal/*.toc
+proposal/*.fls
+proposal/*.fdb_latexmk
+proposal/*.synctex.gz

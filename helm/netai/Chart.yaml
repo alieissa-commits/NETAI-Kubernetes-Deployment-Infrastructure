@@ -1,0 +1,26 @@
+apiVersion: v2
+name: netai
+description: >-
+  NETAI Platform - AI-Powered Network Anomaly Detection and Diagnostics
+  for the National Research Platform (NRP). Deploys LLM service, anomaly
+  detector, diagnostics dashboard, and perfSONAR collector as Kubernetes
+  workloads with GPU support, persistent storage, and monitoring integration.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://github.com/netai/kubernetes-deployment
+sources:
+  - https://github.com/netai/kubernetes-deployment
+maintainers:
+  - name: NETAI Team
+    email: netai@nrp.ai
+keywords:
+  - network
+  - ai
+  - anomaly-detection
+  - kubernetes
+  - llm
+  - perfsonar
+  - nrp
+  - monitoring
+  - gpu

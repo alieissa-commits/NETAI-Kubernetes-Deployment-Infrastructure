@@ -1,0 +1,139 @@
+{{- if .Values.monitoring.prometheusRules.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "netai.fullname" . }}
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRules.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: netai.llm
+      rules:
+        - alert: LLMServiceHighErrorRate
+          expr: |
+            rate(llm_requests_total{status="error"}[5m])
+            / rate(llm_requests_total[5m]) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+            component: llm-service
+          annotations:
+            summary: "LLM service error rate above 10%"
+            description: >-
+              The LLM service error rate has been above 10% for the last 5 minutes.
+              Current rate: {{ "{{ $value | humanizePercentage }}" }}
+
+        - alert: LLMServiceHighLatency
+          expr: |
+            histogram_quantile(0.95, rate(llm_request_duration_seconds_bucket[5m])) > 30
+          for: 5m
+          labels:
+            severity: warning
+            component: llm-service
+          annotations:
+            summary: "LLM service p95 latency above 30s"
+            description: >-
+              The LLM service p95 response latency exceeds 30 seconds.
+
+    - name: netai.anomaly-detector
+      rules:
+        - alert: AnomalyDetectorDown
+          expr: up{job=~".*anomaly-detector.*"} == 0
+          for: 3m
+          labels:
+            severity: critical
+            component: anomaly-detector
+          annotations:
+            summary: "Anomaly detector service is down"
+            description: "The anomaly detection service has been unreachable for 3 minutes."
+
+        - alert: HighAnomalyRate
+          expr: rate(anomalies_detected_total{severity="critical"}[15m]) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+            component: anomaly-detector
+          annotations:
+            summary: "High critical anomaly detection rate"
+            description: >-
+              Critical anomalies are being detected at an elevated rate,
+              indicating potential widespread network issues.
+
+        - alert: AnomalyModelNotLoaded
+          expr: anomaly_model_loaded == 0
+          for: 2m
+          labels:
+            severity: critical
+            component: anomaly-detector
+          annotations:
+            summary: "Anomaly detection model is not loaded"
+            description: "The ML model failed to load. Inference is unavailable."
+
+    - name: netai.perfsonar
+      rules:
+        - alert: PerfSONARCollectionFailures
+          expr: |
+            rate(perfsonar_collections_total{status="error"}[15m])
+            / rate(perfsonar_collections_total[15m]) > 0.3
+          for: 15m
+          labels:
+            severity: warning
+            component: perfsonar-collector
+          annotations:
+            summary: "perfSONAR data collection failure rate above 30%"
+            description: >-
+              More than 30% of perfSONAR collection attempts are failing.
+
+        - alert: PerfSONARNoCollections
+          expr: rate(perfsonar_collections_total[30m]) == 0
+          for: 30m
+          labels:
+            severity: warning
+            component: perfsonar-collector
+          annotations:
+            summary: "No perfSONAR collections in the last 30 minutes"
+            description: "The perfSONAR collector has not run any collections recently."
+
+    - name: netai.infrastructure
+      rules:
+        - alert: NetAIPodCrashLooping
+          expr: |
+            rate(kube_pod_container_status_restarts_total{namespace="{{ .Release.Namespace }}"}[15m]) > 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "NETAI pod is crash-looping"
+            description: >-
+              Pod {{ "{{ $labels.pod }}" }} in namespace {{ "{{ $labels.namespace }}" }}
+              is restarting frequently.
+
+        - alert: NetAIHighMemoryUsage
+          expr: |
+            container_memory_working_set_bytes{namespace="{{ .Release.Namespace }}"}
+            / container_spec_memory_limit_bytes{namespace="{{ .Release.Namespace }}"} > 0.9
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "NETAI container memory usage above 90%"
+            description: >-
+              Container {{ "{{ $labels.container }}" }} memory usage is at
+              {{ "{{ $value | humanizePercentage }}" }} of its limit.
+
+        - alert: NetAIPVCNearlyFull
+          expr: |
+            kubelet_volume_stats_used_bytes{namespace="{{ .Release.Namespace }}"}
+            / kubelet_volume_stats_capacity_bytes{namespace="{{ .Release.Namespace }}"} > 0.85
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "NETAI persistent volume nearly full"
+            description: >-
+              PVC {{ "{{ $labels.persistentvolumeclaim }}" }} is at
+              {{ "{{ $value | humanizePercentage }}" }} capacity.
+{{- end }}

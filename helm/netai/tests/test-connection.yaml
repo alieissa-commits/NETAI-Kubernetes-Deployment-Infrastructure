@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "netai.fullname" . }}-test-connection
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  containers:
+    {{- if .Values.llmService.enabled }}
+    - name: test-llm-service
+      image: busybox:1.36
+      command: ['wget']
+      args: ['--spider', '--timeout=5', '{{ include "netai.fullname" . }}-llm-service:{{ .Values.llmService.service.port }}/healthz']
+    {{- end }}
+    {{- if .Values.anomalyDetector.enabled }}
+    - name: test-anomaly-detector
+      image: busybox:1.36
+      command: ['wget']
+      args: ['--spider', '--timeout=5', '{{ include "netai.fullname" . }}-anomaly-detector:{{ .Values.anomalyDetector.service.port }}/healthz']
+    {{- end }}
+    {{- if .Values.diagnosticsDashboard.enabled }}
+    - name: test-dashboard
+      image: busybox:1.36
+      command: ['wget']
+      args: ['--spider', '--timeout=5', '{{ include "netai.fullname" . }}-diagnostics-dashboard:{{ .Values.diagnosticsDashboard.service.port }}/healthz']
+    {{- end }}
+    {{- if .Values.perfsonarCollector.enabled }}
+    - name: test-perfsonar-collector
+      image: busybox:1.36
+      command: ['wget']
+      args: ['--spider', '--timeout=5', '{{ include "netai.fullname" . }}-perfsonar-collector:{{ .Values.perfsonarCollector.service.port }}/healthz']
+    {{- end }}
+  restartPolicy: Never

@@ -1,0 +1,31 @@
+{{- if and .Values.llmService.enabled .Values.llmService.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "netai.fullname" . }}-llm-service
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: llm-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "netai.fullname" . }}-llm-service
+  minReplicas: {{ .Values.llmService.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.llmService.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.llmService.autoscaling.targetCPUUtilizationPercentage }}
+    {{- if .Values.llmService.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.llmService.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+{{- end }}

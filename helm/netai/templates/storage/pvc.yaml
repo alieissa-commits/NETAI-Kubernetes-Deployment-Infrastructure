@@ -1,0 +1,37 @@
+{{- if and .Values.anomalyDetector.enabled .Values.anomalyDetector.modelStorage.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "netai.fullname" . }}-model-storage
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: anomaly-detector
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- if .Values.anomalyDetector.modelStorage.storageClass }}
+  storageClassName: {{ .Values.anomalyDetector.modelStorage.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.anomalyDetector.modelStorage.size }}
+{{- end }}
+---
+{{- if and .Values.perfsonarCollector.enabled .Values.perfsonarCollector.dataStorage.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "netai.fullname" . }}-perfsonar-data
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: perfsonar-collector
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- if .Values.perfsonarCollector.dataStorage.storageClass }}
+  storageClassName: {{ .Values.perfsonarCollector.dataStorage.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.perfsonarCollector.dataStorage.size }}
+{{- end }}

@@ -1,0 +1,242 @@
+# ─────────────────────────────────────────────────────────────────
+# NETAI Platform - Default Values
+# ─────────────────────────────────────────────────────────────────
+
+global:
+  image:
+    registry: ghcr.io/netai
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+  namespace: netai
+
+# ── LLM Service ─────────────────────────────────────────────────
+llmService:
+  enabled: true
+  replicaCount: 1
+
+  image:
+    repository: llm-service
+    tag: ""  # defaults to global.image.tag
+
+  service:
+    type: ClusterIP
+    port: 8000
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+  env:
+    LLM_ENDPOINT: "https://llm.nrp.ai/v1"
+    DEFAULT_MODEL: "qwen3-vl"
+    MAX_TOKENS: "2048"
+
+  secrets:
+    llmApiKey: ""  # Set via --set or external secret
+
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8000"
+    prometheus.io/path: "/metrics"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ── Anomaly Detector ────────────────────────────────────────────
+anomalyDetector:
+  enabled: true
+  replicaCount: 1
+
+  image:
+    repository: anomaly-detector
+    tag: ""
+
+  service:
+    type: ClusterIP
+    port: 8001
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+  env:
+    ANOMALY_THRESHOLD: "0.85"
+    DEVICE: "cpu"
+    MODEL_PATH: "/models/anomaly_detector.pt"
+
+  gpu:
+    enabled: false
+    count: 1
+    type: "nvidia.com/gpu"
+
+  modelStorage:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    mountPath: /models
+
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8001"
+    prometheus.io/path: "/metrics"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ── Diagnostics Dashboard ──────────────────────────────────────
+diagnosticsDashboard:
+  enabled: true
+  replicaCount: 1
+
+  image:
+    repository: diagnostics-dashboard
+    tag: ""
+
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 8080
+
+  ingress:
+    enabled: false
+    className: "nginx"
+    annotations: {}
+    hosts:
+      - host: netai.nrp.ai
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  env:
+    LLM_SERVICE_URL: ""       # auto-configured via _helpers.tpl
+    ANOMALY_SERVICE_URL: ""   # auto-configured via _helpers.tpl
+    PERFSONAR_COLLECTOR_URL: ""
+
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/metrics"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ── perfSONAR Collector ─────────────────────────────────────────
+perfsonarCollector:
+  enabled: true
+  replicaCount: 1
+
+  image:
+    repository: perfsonar-collector
+    tag: ""
+
+  service:
+    type: ClusterIP
+    port: 8002
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  env:
+    COLLECTION_INTERVAL: "300"
+    PERFSONAR_ENDPOINTS: ""
+
+  dataStorage:
+    enabled: true
+    size: 20Gi
+    storageClass: ""
+    mountPath: /data
+
+  cronjob:
+    enabled: true
+    schedule: "*/5 * * * *"  # Every 5 minutes
+
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8002"
+    prometheus.io/path: "/metrics"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ── GPU Training Job ────────────────────────────────────────────
+gpuTraining:
+  enabled: false
+  image:
+    repository: anomaly-detector
+    tag: ""
+  resources:
+    requests:
+      cpu: "2"
+      memory: 8Gi
+      nvidia.com/gpu: "1"
+    limits:
+      cpu: "4"
+      memory: 16Gi
+      nvidia.com/gpu: "1"
+  env:
+    EPOCHS: "100"
+    BATCH_SIZE: "32"
+    LEARNING_RATE: "0.001"
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+
+# ── Monitoring ──────────────────────────────────────────────────
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    labels:
+      release: prometheus
+  prometheusRules:
+    enabled: true
+    labels:
+      release: prometheus
+
+# ── Network Policies ────────────────────────────────────────────
+networkPolicy:
+  enabled: false
+
+# ── RBAC ────────────────────────────────────────────────────────
+rbac:
+  create: true
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}

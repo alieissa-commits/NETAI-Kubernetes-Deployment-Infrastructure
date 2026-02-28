@@ -1,0 +1,19 @@
+{{- if .Values.perfsonarCollector.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netai.fullname" . }}-perfsonar-collector
+  labels:
+    {{- include "netai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: perfsonar-collector
+spec:
+  type: {{ .Values.perfsonarCollector.service.type }}
+  ports:
+    - port: {{ .Values.perfsonarCollector.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "netai.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: perfsonar-collector
+{{- end }}

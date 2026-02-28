@@ -1,0 +1,37 @@
+# ─────────────────────────────────────────────────────────────────
+# NETAI Platform - GPU-Enabled Values Override
+# ─────────────────────────────────────────────────────────────────
+# Use: helm upgrade --install netai helm/netai/ -f values.yaml -f values-gpu.yaml
+
+anomalyDetector:
+  env:
+    DEVICE: "cuda"
+  gpu:
+    enabled: true
+    count: 1
+    type: "nvidia.com/gpu"
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+  nodeSelector:
+    nvidia.com/gpu.present: "true"
+
+gpuTraining:
+  enabled: true
+  resources:
+    requests:
+      cpu: "4"
+      memory: 16Gi
+      nvidia.com/gpu: "1"
+    limits:
+      cpu: "8"
+      memory: 32Gi
+      nvidia.com/gpu: "1"
